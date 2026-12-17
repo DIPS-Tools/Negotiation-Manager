@@ -403,28 +403,6 @@ def keycloak_login_required(view_func):
 
     return wrapper
 
-# def send_activation_email(register_user, email_host_user, request):
-#     # Email Address Confirmation Email
-#     current_site = get_current_site(request)
-#     subject = "Confirm your Email Privacy Preference UI - UPCAST Project"
-#     message = render_to_string(
-#         "register_login/confirmation_email.html",
-#         {
-#             "name": register_user.first_name,
-#             "domain": current_site.domain,
-#             "uid": urlsafe_base64_encode(force_bytes(register_user.pk)),
-#             "token": generate_token.make_token(register_user),
-#         },
-#     )
-#     email = EmailMessage(
-#         subject,
-#         message,
-#         settings.EMAIL_HOST_USER,
-#         [register_user.email],
-#     )
-#     email.fail_silently = True
-#     email.send()
-
 def register(request):
     if request.method == "POST":
         print("Registering user...")
