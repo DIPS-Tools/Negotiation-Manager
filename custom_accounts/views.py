@@ -1574,14 +1574,23 @@ def updatenegotiation(request):
 
     try:
         # Make POST request
-        response = requests.post(url, data=data, headers=headers)
+        response = requests.post(url, data=data, headers=headers, timeout=30)
         response.raise_for_status()  # Raise exception for HTTP errors
 
         # Parse JSON response
         result = response.json()
         return JsonResponse(result)
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
+    except requests.exceptions.HTTPError as exc:
+        # Preserve lifecycle 400/403/404/409/503 responses for AJAX clients.
+        upstream = exc.response
+        try:
+            payload = upstream.json()
+            detail = payload.get("detail", "Negotiation action failed")
+        except (ValueError, AttributeError):
+            detail = "Negotiation action failed"
+        return JsonResponse({"error": detail, "detail": detail}, status=upstream.status_code)
+    except requests.exceptions.RequestException:
+        return JsonResponse({"error": "Negotiation API is unavailable"}, status=502)
 
 
 # Contract Service

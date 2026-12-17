@@ -38,6 +38,10 @@ from data_model import User, UpcastNegotiationObject, UpcastPolicyObject, Policy
 from odrl_conversion_utility import odrl_convertor
 from recommender.agent import Proposal
 from recommender.agent import new_offer, new_request
+from negotiation_lifecycle.adapters import ContractServiceAdapter, LifecycleEffectsAdapter
+from negotiation_lifecycle.repository import MongoNegotiationRepository
+from negotiation_lifecycle.service import LifecycleService
+from negotiation_lifecycle.http import execute_lifecycle
 
 secure = True
 
@@ -3090,147 +3094,63 @@ async def get_negotiation_id(offer_id: str, negotiation_id: str):
     return negotiation_id
 
 
+def get_lifecycle_service():
+    """Composition root: wire infrastructure to the independent lifecycle service."""
+    return LifecycleService(
+        MongoNegotiationRepository(negotiations_collection),
+        ContractServiceAdapter(CONTRACT_BASE_URL),
+        LifecycleEffectsAdapter(update_read_only_for_policy, push_messages),
+    )
+
+
 @router.post("/negotiation/consumer/accept/{negotiation_id}", summary="Accept an offer")
 async def accept_upcast_request(
         negotiation_id: str = Path(..., description="The ID of the negotiation"),
-        # offer_id: str = Path(..., description="The ID of the offer"),
-        current_user: User = Depends(verify_access_token_and_resolve_user)
+        current_user: User = Depends(verify_access_token_and_resolve_user),
+        token: str = Depends(oauth2_scheme),
+        service: LifecycleService = Depends(get_lifecycle_service),
 ):
-    # negotiation_id = await get_negotiation_id(offer_id, negotiation_id)
-    try:
-        update_result = await negotiations_collection.update_one(
-            {"_id": ObjectId(negotiation_id)},
-            {"$set": {"negotiation_status": NegotiationStatus.ACCEPTED.value,
-                      "updated_at": datetime.utcnow()}}
-        )
-        await update_read_only_for_policy(negotiation_id)
-        message = {"message": "Offer accepted successfully", "negotiation_id": negotiation_id,
-                   "negotiation_status": NegotiationStatus.ACCEPTED.value}
-        await push_messages("update", message)
-        return message
-    except HTTPException:
-        raise
-    except Exception as e:
-        error_message = traceback.format_exc()  # get the full traceback
-        raise HTTPException(status_code=500,
-                            detail=f"Exception: {str(e)}. Traceback: {error_message}")
+    return await execute_lifecycle(service, "accept", negotiation_id, current_user.id, token)
 
 
 @router.post("/negotiation/consumer/verify/{negotiation_id}", summary="Verify a request")
 async def verify_upcast_request(
         negotiation_id: str = Path(..., description="The ID of the negotiation"),
-        # offer_id: str = Path(..., description="The ID of the request"),
-        current_user: User = Depends(verify_access_token_and_resolve_user)
+        current_user: User = Depends(verify_access_token_and_resolve_user),
+        token: str = Depends(oauth2_scheme),
+        service: LifecycleService = Depends(get_lifecycle_service),
 ):
-    # negotiation_id = await get_negotiation_id(offer_id, negotiation_id)
-    try:
-        update_result = await negotiations_collection.update_one(
-            {"_id": ObjectId(negotiation_id)},
-            {"$set": {"negotiation_status": NegotiationStatus.VERIFIED.value,
-                      "updated_at": datetime.utcnow()}}
-        )
-        await update_read_only_for_policy(negotiation_id)
-        message = {"message": "Offer verified successfully", "negotiation_id": negotiation_id,
-                   "negotiation_status": NegotiationStatus.VERIFIED.value}
-        await push_messages("update", message)
-        return message
-    except HTTPException:
-        raise
-    except Exception as e:
-        error_message = traceback.format_exc()  # get the full traceback
-        raise HTTPException(status_code=500,
-                            detail=f"Exception: {str(e)}. Traceback: {error_message}")
+    return await execute_lifecycle(service, "verify", negotiation_id, current_user.id, token)
 
 
 @router.post("/negotiation/provider/agree/{negotiation_id}", summary="Agree on a request")
 async def agree_upcast_offer(
         negotiation_id: str = Path(..., description="The ID of the negotiation"),
-        current_user: User = Depends(verify_access_token_and_resolve_user)
+        current_user: User = Depends(verify_access_token_and_resolve_user),
+        token: str = Depends(oauth2_scheme),
+        service: LifecycleService = Depends(get_lifecycle_service),
 ):
-    # negotiation_id = await get_negotiation_id(request_id, negotiation_id)
-    try:
-        update_result = await negotiations_collection.update_one(
-            {"_id": ObjectId(negotiation_id)},
-            {"$set": {"negotiation_status": NegotiationStatus.AGREED.value,
-                      "updated_at": datetime.utcnow()}}
-        )
-        await update_read_only_for_policy(negotiation_id)
-        message = {"message": "Request agreed successfully", "negotiation_id": str(negotiation_id),
-                   "negotiation_status": NegotiationStatus.AGREED.value}
-        await push_messages("update", message)
-        return message
-    except HTTPException:
-        raise
-    except Exception as e:
-        error_message = traceback.format_exc()  # get the full traceback
-        raise HTTPException(status_code=500,
-                            detail=f"Exception: {str(e)}. Traceback: {error_message}")
+    return await execute_lifecycle(service, "agree", negotiation_id, current_user.id, token)
 
 
 @router.post("/negotiation/provider/finalize/{negotiation_id}", summary="Finalize a negotiation")
 async def finalize_upcast_offer(
         negotiation_id: str = Path(..., description="The ID of the negotiation"),
-        # offer_id: str = Path(..., description="The ID of the offer"),
-        current_user: User = Depends(verify_access_token_and_resolve_user)
+        current_user: User = Depends(verify_access_token_and_resolve_user),
+        token: str = Depends(oauth2_scheme),
+        service: LifecycleService = Depends(get_lifecycle_service),
 ):
-    # negotiation_id = await get_negotiation_id(offer_id, negotiation_id)
-    try:
-        update_result = await negotiations_collection.update_one(
-            {"_id": ObjectId(negotiation_id)},
-            {"$set": {"negotiation_status": NegotiationStatus.FINALIZED.value,
-                      "updated_at": datetime.utcnow()}}
-        )
-
-        await update_read_only_for_policy(negotiation_id)
-
-        negotiaion_coll = await negotiations_collection.find_one({"_id": ObjectId(negotiation_id)})
-
-        if len(negotiaion_coll.get("negotiation_contracts", [])) >= 1:
-
-            last_contract_id = negotiaion_coll["negotiation_contracts"][-1]
-        else:
-            last_contract_id = "no contract available"
-
-        message = {"message": "Offer finalized successfully", "negotiation_id": str(negotiation_id),
-                   "negotiation_status": NegotiationStatus.FINALIZED.value,
-                   "finalized_contract": str(last_contract_id)
-                   }
-        await push_messages("update", message, doContractsKafkaPush=True)
-        return message
-    except HTTPException:
-        raise
-    except Exception as e:
-        error_message = traceback.format_exc()  # get the full traceback
-        raise HTTPException(status_code=500,
-                            detail=f"Exception: {str(e)}. Traceback: {error_message}")
+    return await execute_lifecycle(service, "finalize", negotiation_id, current_user.id, token)
 
 
 @router.post("/negotiation/terminate/{negotiation_id}", summary="Terminate a negotiation")
 async def terminate_upcast_negotiation(
         negotiation_id: str = Path(..., description="The ID of the negotiation"),
-        current_user: User = Depends(verify_access_token_and_resolve_user)
+        current_user: User = Depends(verify_access_token_and_resolve_user),
+        token: str = Depends(oauth2_scheme),
+        service: LifecycleService = Depends(get_lifecycle_service),
 ):
-    try:
-        update_result = await negotiations_collection.update_one(
-            {"_id": ObjectId(negotiation_id)},
-            {"$set": {"negotiation_status": NegotiationStatus.TERMINATED.value,
-                      "updated_at": datetime.utcnow()}}
-        )
-        await update_read_only_for_policy(negotiation_id)
-
-        if update_result.matched_count == 0:
-            raise HTTPException(status_code=404,
-                                detail="Negotiation not found or you do not have permission to terminate this negotiation")
-        message = {"message": "Negotiation terminated successfully", "negotiation_id": negotiation_id,
-                   "negotiation_status": NegotiationStatus.TERMINATED.value}
-        await push_messages("update", message)
-        return message
-    except HTTPException:
-        raise
-    except Exception as e:
-        error_message = traceback.format_exc()  # get the full traceback
-        raise HTTPException(status_code=500,
-                            detail=f"Exception: {str(e)}. Traceback: {error_message}")
+    return await execute_lifecycle(service, "terminate", negotiation_id, current_user.id, token)
 
 
 @router.post("/agent/new", summary="Create a new agent")
